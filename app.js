@@ -3457,6 +3457,37 @@ function SignInControl({
   const [sent, setSent] = useState(false);
   const [error, setError] = useState(null);
   const [sending, setSending] = useState(false);
+  // 6-digit code sign-in (Greg, 23 Nov 2026): the work email's link scanner opens magic links before Greg can,
+  // which uses them up ("Email link is invalid or has expired"). The email now carries a code that is typed in here.
+  const [code, setCode] = useState("");
+  const [verifying, setVerifying] = useState(false);
+  const [notice, setNotice] = useState(null);
+  useEffect(() => {
+    const hash = window.location.hash || "";
+    if (hash.indexOf("otp_expired") >= 0 || hash.indexOf("error=access_denied") >= 0) {
+      setOpen(true);
+      setNotice("That sign-in link had already been used (work email scanners open links before you do). Request a code instead.");
+      try {
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      } catch (e) {}
+    }
+  }, []);
+  const verifyCode = async () => {
+    const token = code.replace(/[^0-9]/g, "");
+    if (!email.trim() || token.length < 6) {
+      setError("Enter the code from the email.");
+      return;
+    }
+    setVerifying(true);
+    setError(null);
+    const res = await supabaseClient.auth.verifyOtp({
+      email: email.trim(),
+      token: token,
+      type: "email"
+    });
+    setVerifying(false);
+    if (res.error) setError("That code did not work. Check it, or press Resend for a new one.");
+  };
   const sendLink = async () => {
     if (!email.trim()) return;
     setSending(true);
@@ -3466,11 +3497,19 @@ function SignInControl({
     } = await supabaseClient.auth.signInWithOtp({
       email: email.trim(),
       options: {
-        emailRedirectTo: window.location.href.split("#")[0].split("?")[0]
+        emailRedirectTo: window.location.href.split("#")[0].split("?")[0],
+        shouldCreateUser: false
       }
     });
     setSending(false);
-    if (error) setError("Couldn't send link. Check the email and try again.");else setSent(true);
+    if (error) {
+      const m = String(error.message || "").toLowerCase();
+      if (error.status === 429 || m.indexOf("rate") >= 0) setError("Too many sign-in emails in the last hour. Try again in about an hour.");else if (m.indexOf("signup") >= 0 || m.indexOf("not allowed") >= 0) setError("That email is not set up for the portal. Check the spelling.");else setError("Could not send the email. Check the address and try again.");
+    } else {
+      setNotice(null);
+      setError(null);
+      setSent(true);
+    }
   };
   const signOut = async () => {
     await supabaseClient.auth.signOut();
@@ -3515,16 +3554,42 @@ function SignInControl({
       cursor: "pointer",
       fontSize: "12.5px"
     }
-  }, "Sign in to edit") : sent ? /*#__PURE__*/React.createElement("div", {
-    style: {
-      color: "#71767D",
-      fontSize: "12.5px"
-    }
-  }, "Check your email for a sign-in link.") : /*#__PURE__*/React.createElement("div", {
+  }, "Sign in to edit") : sent ? React.createElement("div", {
+    style: {display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "460px"}
+  }, React.createElement("span", {
+    style: {color: "#71767D", fontSize: "12.5px"}
+  }, "Code from the email:"), React.createElement("input", {
+    value: code,
+    onChange: e => setCode(e.target.value),
+    onKeyDown: e => {
+      if (e.key === "Enter") verifyCode();
+    },
+    inputMode: "numeric",
+    autoComplete: "one-time-code",
+    placeholder: "123456",
+    maxLength: 10,
+    style: {background: "#1D2126", border: "1px solid #2C3138", borderRadius: "3px", color: "#EDE9E1", fontSize: "12.5px", padding: "5px 10px", width: "96px", letterSpacing: "2px"}
+  }), React.createElement("button", {
+    onClick: verifyCode,
+    disabled: verifying,
+    style: {background: "transparent", border: "1px solid #2C3138", color: "#EDE9E1", borderRadius: "3px", padding: "5px 12px", cursor: "pointer", fontSize: "12.5px"}
+  }, verifying ? "Checking..." : "Sign in"), React.createElement("button", {
+    onClick: () => {
+      setSent(false);
+      setCode("");
+      setError(null);
+    },
+    style: {background: "none", border: "none", color: "#71767D", fontSize: "12px", cursor: "pointer", textDecoration: "underline", padding: 0}
+  }, "Resend"), error && React.createElement("span", {
+    style: {color: "#C1592E", fontSize: "12px", flexBasis: "100%", textAlign: "right"}
+  }, error)) : /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       gap: "6px",
-      alignItems: "center"
+      alignItems: "center",
+      flexWrap: "wrap",
+      justifyContent: "flex-end",
+      maxWidth: "460px"
     }
   }, /*#__PURE__*/React.createElement("input", {
     value: email,
@@ -3550,12 +3615,14 @@ function SignInControl({
       cursor: "pointer",
       fontSize: "12.5px"
     }
-  }, sending ? "Sending…" : "Send link"), error && /*#__PURE__*/React.createElement("span", {
+  }, sending ? "Sending…" : "Email me a code"), error && /*#__PURE__*/React.createElement("span", {
     style: {
       color: "#C1592E",
       fontSize: "12px"
     }
-  }, error)));
+  }, error), notice && React.createElement("span", {
+    style: {color: "#E9987A", fontSize: "12px", flexBasis: "100%", textAlign: "right"}
+  }, notice)));
 }
 function Chip({
   children,
