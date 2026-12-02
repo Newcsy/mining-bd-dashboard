@@ -3450,9 +3450,10 @@ function BidStatusBadge({
   }, s === "Needs Review" ? "Lead" : s)));
 }
 function SignInControl({
-  session
+  session,
+  startOpen
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!startOpen);
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
   const [error, setError] = useState(null);
@@ -6177,4 +6178,43 @@ function Dashboard() {
     }
   }, "No opportunities match these filters.")))));
 }
-ReactDOM.createRoot(document.getElementById("root")).render(/*#__PURE__*/React.createElement(Dashboard, null));
+// Sign-in gate (2 Dec 2026): the database now only answers signed-in users, so the portal
+// shows a sign-in screen first and mounts the dashboard only once there is a session.
+// Mounting it after sign-in means every load runs with the user's session.
+function PortalGate() {
+  const [session, setSession] = useState(undefined);
+  useEffect(() => {
+    supabaseClient.auth.getSession().then(({
+      data
+    }) => setSession(data.session || null));
+    const {
+      data: listener
+    } = supabaseClient.auth.onAuthStateChange((_event, newSession) => {
+      setSession(newSession || null);
+    });
+    return () => listener.subscription.unsubscribe();
+  }, []);
+  if (session === undefined) {
+    return React.createElement("div", {
+      style: {minHeight: "100vh", background: "#14171B"}
+    });
+  }
+  if (session) return React.createElement(Dashboard, {
+    key: session.user.id
+  });
+  return React.createElement("div", {
+    style: {minHeight: "100vh", background: "#14171B", display: "flex", alignItems: "center", justifyContent: "center", padding: "24px", fontFamily: "Inter, system-ui, -apple-system, sans-serif"}
+  }, React.createElement("div", {
+    style: {width: "100%", maxWidth: "460px", border: "1px solid #23272D", borderRadius: "6px", padding: "28px", background: "#181B20"}
+  }, React.createElement("div", {
+    style: {color: "#EDE9E1", fontSize: "20px", fontWeight: 500, marginBottom: "6px"}
+  }, "Mining BD Intelligence"), React.createElement("div", {
+    style: {color: "#8B9198", fontSize: "13px", lineHeight: 1.5, marginBottom: "18px"}
+  }, "Sign in with your email. We'll send a 6-digit code to type in here."), React.createElement("div", {
+    style: {display: "flex", justifyContent: "flex-start"}
+  }, React.createElement(SignInControl, {
+    session: null,
+    startOpen: true
+  }))));
+}
+ReactDOM.createRoot(document.getElementById("root")).render(/*#__PURE__*/React.createElement(PortalGate, null));
